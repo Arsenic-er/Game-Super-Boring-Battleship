@@ -1,6 +1,7 @@
 import { FIXED_STEP } from "../sim/config";
 import { shipKinematicParameters, type ShipKinematicState } from "../sim/navigationKinematics";
 import type { AiManeuverScheduler } from "../sim/aiManeuverScheduler";
+import type { ShipManeuverSegment } from "../sim/shipManeuver";
 import type { Observation } from "../sim/types";
 
 type Controls = { throttle: number; rudder: number };
@@ -11,11 +12,29 @@ interface Receipt {
   generation: number;
   time: number;
   controls: Controls;
+  desiredHeading?: number;
+  turn: ShipManeuverSegment;
+  reverse: ShipManeuverSegment;
   x: number; z: number; heading: number; speed: number; rudder: number;
 }
 const neutral: Controls = { throttle: 0, rudder: 0 };
+const REPAIR_PROOF_SECONDS = 6;
+const MAX_REPAIR_RETREAT_SECONDS = 60;
 const astern: Controls = { throttle: -.25, rudder: 0 };
 const angleDistance = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+function isIncrementalRepair(previous: Parameters, current: Parameters): boolean {
+  const engine = current.engineRatio - previous.engineRatio;
+  const steering = current.steeringRatio - previous.steeringRatio;
+  if (engine < 0 || steering < 0 || engine + steering <= 0 || engine + steering > .001) return false;
+  return (Object.keys(previous) as (keyof Parameters)[]).every(key =>
+    key === "engineRatio" || key === "steeringRatio" || key === "rudderShiftRate" || previous[key] === current[key]);
+}
+
+function helmForHeading(heading: number, target: number): number {
+  const error = Math.atan2(Math.sin(target - heading), Math.cos(target - heading));
+  return Math.max(-1, Math.min(1, error * 1.25));
+}
 
 /**
  * Explicitly experimental arrest -> settle -> checked retreat -> rejoin.
@@ -28,6 +47,9 @@ export class AiTerrainRecovery {
   private phase: TerrainRecoveryPhase = "braking";
   private parameters: Parameters;
   private parametersChangedAt = -Infinity;
+  private repairTicks = 0;
+  private repairRetreat = false;
+  private recheckLegAt = 0;
   private explorationExhausted = false;
   private holdReason?: string;
   private nextHoldCheckAt = 0;
@@ -38,7 +60,10 @@ export class AiTerrainRecovery {
   private executedSeconds = 0;
   private attempts = 0;
   private turnAttempts = 0;
-  private turnControls: Controls = { ...neutral };
+  private leg: ShipManeuverSegment = { ...neutral, durationSeconds: 0 };
+  private desiredHeading?: number;
+  private legHeading?: number;
+  private stoppedEnd?: ShipKinematicState;
   private settledTicks = 0;
   private retreatStart?: { x: number; z: number };
   private telemetry: TerrainRecoveryTelemetry = { phase: "braking", attempts: 0 };
@@ -49,7 +74,8 @@ export class AiTerrainRecovery {
   private readonly steerSeconds: number;
   private readonly brakeRudder: number;
 
-  constructor(o: Observation, controls: Controls, brakeRudder: number) {
+  constructor(o: Observation, controls: Controls, brakeRudder: number, desiredHeading?: number) {
+    this.desiredHeading = Number.isFinite(desiredHeading) ? desiredHeading : undefined;
     this.brakeRudder = brakeRudder;
     this.ownerId = o.self.id; this.classId = o.self.shipClassId; this.mapId = o.mapId;
     this.startedAt = o.time; this.previousTime = o.time; this.previousControls = { ...controls };
@@ -65,7 +91,8 @@ export class AiTerrainRecovery {
 
   getTelemetry(): TerrainRecoveryTelemetry { return { ...this.telemetry }; }
 
-  command(o: Observation, controls: Controls, scheduler: AiManeuverScheduler): { controls: Controls; done: boolean } {
+  command(o: Observation, controls: Controls, scheduler: AiManeuverScheduler, desiredHeading?: number): { controls: Controls; done: boolean } {
+    if (desiredHeading !== undefined) this.desiredHeading = Number.isFinite(desiredHeading) ? desiredHeading : undefined;
     const dt = scheduler.getTelemetry().dt;
     const fail = (reason: string): { controls: Controls; done: boolean } => {
       scheduler.cancel(this.ownerId); this.request = undefined;
@@ -75,11 +102,14 @@ export class AiTerrainRecovery {
     if (!Number.isFinite(dt) || Math.abs(dt - FIXED_STEP) > 1e-9) return fail("unsupported-recovery-step");
     const hold = (reason: string, exhausted = false): void => {
       scheduler.cancel(this.ownerId); this.request = undefined;
+      this.repairRetreat = false; this.legHeading = undefined; this.stoppedEnd = undefined;
       this.phase = "holding"; this.holdReason = reason;
       this.explorationExhausted ||= exhausted;
       this.nextHoldCheckAt = o.time + 2;
       this.executedSeconds = 0; this.retreatStart = undefined;
     };
+    const headingStale = (heading: number | undefined): boolean => heading !== undefined
+      && (this.desiredHeading === undefined || angleDistance(heading, this.desiredHeading) > Math.PI / 2);
     const currentParameters = shipKinematicParameters(o.self);
     const changedParameters = Object.keys(this.parameters).some(key => {
       const name = key as keyof Parameters;
@@ -87,7 +117,13 @@ export class AiTerrainRecovery {
     });
     if (o.self.id !== this.ownerId || o.self.shipClassId !== this.classId || o.mapId !== this.mapId
       || o.time < this.previousTime || o.time - this.previousTime > .25) return fail("recovery-state-changed");
-    if (changedParameters) {
+    const repairing = changedParameters && isIncrementalRepair(this.parameters, currentParameters);
+    this.repairTicks = repairing ? this.repairTicks + 1 : 0;
+    if (changedParameters && this.repairRetreat && repairing) {
+      // Only a fresh certificate may authorize the next movement under the new parameters.
+      this.parameters = currentParameters; this.parametersChangedAt = o.time; this.recheckLegAt = o.time;
+    } else if (changedParameters) {
+      this.repairRetreat = false; this.legHeading = undefined; this.stoppedEnd = undefined;
       // The old complete suffix is invalid, but the ordinary coastal order is
       // not thereby safe. Retain neutral control, checked against NEW physics.
       scheduler.cancel(this.ownerId); this.request = undefined; this.expected = undefined;
@@ -98,6 +134,8 @@ export class AiTerrainRecovery {
       // Do not reset settledTicks: continuous repair must not prevent measured
       // stationary evidence from accumulating.
     }
+    // A tracking adjustment is not a new escape direction; a reversed order is.
+    if (headingStale(this.legHeading)) hold("recovery-heading-changed");
     if (!this.explorationExhausted && o.time - this.startedAt > 100) hold("recovery-deadline", true);
     if (this.phase === "braking" && (Math.abs(controls.throttle - this.previousControls.throttle) > .35
       || Math.abs(controls.rudder - this.previousControls.rudder) > .65)) return fail("recovery-orders-changed");
@@ -109,12 +147,28 @@ export class AiTerrainRecovery {
 
     const stopped = o.self.speedKnots === 0 && (o.self.rudder === 0 || currentParameters.steeringRatio === 0);
     this.settledTicks = stopped ? this.settledTicks + 1 : 0;
+    if (this.phase === "settling" && this.settledTicks >= 3 && this.repairTicks >= 3
+      && this.desiredHeading !== undefined && this.attempts < 2 && !this.explorationExhausted) {
+      const rudder = helmForHeading(o.self.heading, this.desiredHeading);
+      if (Math.abs(rudder) >= .5) {
+        this.phase = "retreating";
+        this.repairRetreat = true; this.legHeading = this.desiredHeading;
+        this.leg = { durationSeconds: MAX_REPAIR_RETREAT_SECONDS, throttle: -.25, rudder };
+        this.retreatStart = { x: o.self.position.x, z: o.self.position.z };
+        this.recheckLegAt = o.time;
+        this.executedSeconds = 0;
+        this.attempts++;
+      }
+    }
     if ((this.phase === "braking" && this.executedSeconds >= this.steerSeconds || this.phase === "settling")
       && this.settledTicks >= 3) {
-      if (this.retreatStart && Math.hypot(o.self.position.x - this.retreatStart.x, o.self.position.z - this.retreatStart.z) < 5) {
+      if (this.stoppedEnd && (Math.hypot(o.self.position.x - this.stoppedEnd.position.x,
+        o.self.position.z - this.stoppedEnd.position.z) > .2 || angleDistance(o.self.heading, this.stoppedEnd.heading) > .01)) {
+        hold("recovery-stop-diverged");
+      } else if (this.retreatStart && Math.hypot(o.self.position.x - this.retreatStart.x, o.self.position.z - this.retreatStart.z) < 5) {
         hold("retreat-made-no-progress", true);
       } else if (o.time - this.parametersChangedAt >= .25) {
-        this.retreatStart = undefined;
+        this.retreatStart = undefined; this.legHeading = undefined; this.stoppedEnd = undefined;
         this.phase = "recovery-planning"; this.executedSeconds = 0; this.request = undefined;
         this.holdReason = undefined; scheduler.cancel(this.ownerId);
       }
@@ -130,7 +184,7 @@ export class AiTerrainRecovery {
         const r = this.request;
         // A complete suffix is accepted only from the same stationary source.
         // Actual rudder is deliberately part of this receipt, not just the helm order.
-        if (o.time - r.time > 3
+        if (o.time - r.time > 3 || headingStale(r.desiredHeading)
           || Math.hypot(o.self.position.x - r.x, o.self.position.z - r.z) > 1e-5
           || angleDistance(o.self.heading, r.heading) > 1e-7
           || o.self.speedKnots !== r.speed || o.self.rudder !== r.rudder) {
@@ -164,17 +218,21 @@ export class AiTerrainRecovery {
             } else {
               const usefulTurn = turn?.status === "clear" && turn.stopped
                 && Math.hypot(turn.end.position.x - o.self.position.x, turn.end.position.z - o.self.position.z) > 5
-                && angleDistance(turn.end.heading, o.self.heading) > .1;
-              if (usefulTurn && this.turnAttempts < 4) {
+                && (r.desiredHeading === undefined ? angleDistance(turn.end.heading, o.self.heading)
+                  : angleDistance(r.desiredHeading, o.self.heading) - angleDistance(r.desiredHeading, turn.end.heading)) > .1;
+              if (usefulTurn && this.turnAttempts < 4 && (r.desiredHeading === undefined || this.attempts > 0 || reverse?.status !== "clear" || !reverse.stopped)) {
                 this.turnAttempts++; this.phase = "turning";
-                this.turnControls = { throttle: .18, rudder: r.controls.rudder };
+                this.leg = r.turn; this.stoppedEnd = turn.end;
               } else {
                 if (reverse?.status !== "clear" || !reverse.stopped) hold("retreat-" + (reverse?.reason ?? "not-verified"));
                 else if (this.attempts >= 2) hold("recovery-attempt-limit", true);
-                else { this.attempts++; this.phase = "retreating"; }
+                else { this.attempts++; this.phase = "retreating"; this.leg = r.reverse; this.stoppedEnd = reverse.end; }
               }
               this.executedSeconds = 0;
-              if (["retreating", "turning"].includes(this.phase)) this.retreatStart = { x: o.self.position.x, z: o.self.position.z };
+              if (this.phase === "retreating" || this.phase === "turning") {
+                this.legHeading = r.desiredHeading;
+                this.retreatStart = { x: o.self.position.x, z: o.self.position.z };
+              }
               this.settledTicks = 0; this.request = undefined;
               scheduler.cancel(this.ownerId);
             }
@@ -182,26 +240,43 @@ export class AiTerrainRecovery {
         }
       }
       if (this.phase === "recovery-planning" && !this.request) {
+        const exitRudder = this.desiredHeading === undefined ? undefined : helmForHeading(o.self.heading, this.desiredHeading);
+        const turn = exitRudder === undefined ? { durationSeconds: 12, throttle: .18, rudder: controls.rudder }
+          : { durationSeconds: 12, throttle: .045, rudder: exitRudder };
+        const reverse = exitRudder === undefined ? { durationSeconds: 30, ...astern }
+          : { durationSeconds: 54, throttle: -.25, rudder: exitRudder };
         const plans = [
           { segments: [{ durationSeconds: 24, ...controls }], brakeToStop: true },
-          { segments: [{ durationSeconds: 12, throttle: .18, rudder: controls.rudder }], brakeToStop: true },
-          { segments: [{ durationSeconds: 30, ...astern }], brakeToStop: true },
+          { segments: [turn], brakeToStop: true },
+          { segments: [reverse], brakeToStop: true },
         ];
         const generation = scheduler.submit(this.ownerId, o.self, o.mapId,
           this.explorationExhausted ? plans.slice(0, 1) : plans);
         if (generation === undefined) hold("recovery-queue-capacity");
-        else this.request = { generation, time: o.time, controls: { ...controls },
+        else this.request = { generation, desiredHeading: this.desiredHeading, turn, reverse, time: o.time, controls: { ...controls },
           x: o.self.position.x, z: o.self.position.z, heading: o.self.heading,
           speed: o.self.speedKnots, rudder: o.self.rudder };
       }
     }
 
-    if ((this.phase === "retreating" && this.executedSeconds >= 30 - 1e-8)
-      || (this.phase === "turning" && this.executedSeconds >= 12 - 1e-8)) {
+    if ((this.phase === "retreating" || this.phase === "turning") && this.executedSeconds >= this.leg.durationSeconds - 1e-8) {
+      this.repairRetreat = false;
       this.phase = "settling"; this.executedSeconds = 0; this.settledTicks = 0;
     }
-    const desired = this.phase === "retreating" ? astern
-      : this.phase === "turning" ? this.turnControls
+    if (this.repairRetreat && o.time >= this.recheckLegAt - 1e-9) {
+      const duration = Math.min(repairing ? dt : REPAIR_PROOF_SECONDS, this.leg.durationSeconds - this.executedSeconds);
+      const proof = scheduler.confirm(this.ownerId, o.mapId, o.self,
+        { segments: [{ ...this.leg, durationSeconds: duration }], brakeToStop: true });
+      if (proof.status === "clear" && proof.stopped) {
+        this.holdReason = "repair-retreat-checked";
+        this.recheckLegAt = o.time + duration;
+        if (this.executedSeconds + duration >= this.leg.durationSeconds - 1e-8) this.stoppedEnd = proof.end;
+      } else {
+        hold("repair-retreat-" + proof.reason);
+      }
+    }
+    const desired = this.phase === "retreating" || this.phase === "turning"
+      ? { throttle: this.leg.throttle, rudder: this.leg.rudder }
       : this.phase === "braking" && this.executedSeconds < this.steerSeconds - 1e-8
         ? { throttle: 0, rudder: this.brakeRudder } : neutral;
     const prefix = scheduler.confirm(this.ownerId, o.mapId, o.self,

@@ -1057,7 +1057,7 @@ export class RuleBasedAi implements Controller {
     // Explicit laboratory injection only. The experimental guard still fails
     // sustained-recovery/performance gates; normal battles retain current AI.
     const movement = planning ? this.terrainGuard.command(observation, originalMovement,
-      planning, Boolean(collisionRisk || evadingTorpedo || navigation.recovering)) : originalMovement;
+      planning, Boolean(collisionRisk || evadingTorpedo || navigation.recovering), desiredHeading) : originalMovement;
 
     return {
       throttle: movement.throttle,

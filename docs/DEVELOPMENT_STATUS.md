@@ -1,6 +1,6 @@
 # Condensed Development Status
 
-Last updated: 2026-12-02
+Last updated: 2026-12-03
 
 This is the current operational handoff. Product decisions are preserved in
 `CONVERSATION_SUMMARY.md`; milestone history is preserved in `DEVELOPMENT_LOG.md`.
@@ -30,7 +30,49 @@ development, builds, tests and artifacts stay on the server. Do not create local
 staging or download packages/source/logs without fresh explicit consent. See
 `AGENTS.md`; this overrides the older automatic local-delivery workflow.
 
-## Latest restoration — 2026-12-02
+## Experimental coastal exits — 2026-12-03
+
+Ordinary single-player and LAN retain the existing navigation. With the experimental
+flag set, the terrain guard now receives the navigator's final absolute heading.
+It checks a controlled reverse, a low-throttle turn and the forward order against
+the whole hull and stopping distance. While a damaged ship repairs, a new physics
+state invalidates the old proof. A reversed exit bearing cancels the old leg.
+
+Two 240-second local-session fixtures now recover. The low-speed ship first
+returns to regular navigation at 91.57 s and travels 1,084 m in the last minute.
+The repairing ship returns at 71.55 s and travels 1,031 m in the last minute.
+Three initially clear offsets also pass, with no unsafe movement intents, hull
+contacts or unverified ticks. Ships spawned already overlapping land are outside
+this prevention check. These are seeded scenarios, not general gameplay guarantees.
+
+Reproduce from the project root using the project-local Node on PATH:
+
+```sh
+node scripts/qa/coastal-recovery-acceptance.mjs --experimental-terrain-maneuvers
+node scripts/qa/coastal-recovery-acceptance.mjs --experimental-terrain-maneuvers --nearby
+node scripts/qa/coastal-recovery-contention.mjs --experimental-terrain-maneuvers
+node scripts/qa/coastal-recovery-fleet.mjs --experimental-terrain-maneuvers=false
+node scripts/qa/coastal-recovery-fleet.mjs --experimental-terrain-maneuvers=true
+```
+
+A separate shared-planner stress probe (14 naturally repairing ships, 45 s each
+in isolated sessions) respects the 1,024-step / 64-query frame limits. All 934
+unverified ticks returned neutral. The last ship waited up to 2.57 s; order
+fairness remains open.
+
+Release blocker: in the natural 7v7 clear-weather fleet fixture (seed 464852),
+Richelieu calibration-a-5 made 0 m of progress in the final five minutes with
+experimental recovery, versus 2,182 m with ordinary navigation. The measured
+continuous cruising standstill was 897.233 s (baseline 36.017 s). In its last
+escape episode the requested headings flipped at 295.98 s (199.5° to -21.9°) and
+302.23 s (1.9° to 176.0°), cancelling both reverse legs. The second lasted only
+0.45 s. Both counted against the attempt limit, after which the planner checked
+only the forward order and never found an exit. The ship was not grounded. The
+last command above is a release gate and is expected to return non-zero at this checkpoint.
+Next: address interrupted-leg accounting without weakening contact checks,
+the shared work cap or the recovery deadline, then rerun the full fleet gate.
+
+## Previous restoration — 2026-12-02
 
 The CPU environment is restored and development resumes. Two-repository integrity,
 257 asset mappings, 1,216 archived files and twelve orphan blobs verify.

@@ -1,3 +1,22 @@
+## 2026-12-03 — Experimental AI resumes navigation from two near-shore approaches
+
+Pass the final navigation heading to the terrain planner. Check each reverse or
+turn against its stopping tail. When steering or engine repairs change the ship's
+motion, recompute before giving it power. Stop applying a leg when its target
+bearing reverses. Standard single-player/LAN settings are unchanged.
+
+Previously stalled low-speed and damaged Edinburgh cases both passed a four-minute
+real-session regression, plus three nearby starts. A 14-ship stress check stays
+within budget but shows up to 2.57 s of fixed-order waiting. A natural 20-minute
+7v7 reveals a different failure: two cancelled retreats exhaust a Richelieu's
+attempts; it stays still while the ordinary controller wants to cruise. Keep the
+experiment disabled. See DEVELOPMENT_STATUS.md for reproduction and acceptance scope.
+
+Validation: 52/52 focused unit/integration tests passed. In the regular suite
+2,287 passed, 11 optional tests skipped and two timed out; rerunning their two
+files in isolation passed all 24 with unchanged timeouts. TypeScript and the
+production web build passed. None of these checks substitutes for the 7v7 gate.
+
 ## 2026-12-02 — Restore on the replacement CPU server
 
 Clone current game main a4c8fcb and private assets 7c288be onto gen-827886.

@@ -81,7 +81,8 @@ export class AiTerrainManeuverGuard {
 
   getTelemetry(): AiTerrainManeuverTelemetry { return { ...this.telemetry }; }
 
-  command(o: Observation, controls: Controls, scheduler: AiManeuverScheduler, emergency = false): Controls {
+  command(o: Observation, controls: Controls, scheduler: AiManeuverScheduler, emergency = false,
+    desiredHeading?: number): Controls {
     const dt = scheduler.getTelemetry().dt;
     const cancel = (reason: string): Controls => {
       scheduler.cancel(o.self.id); this.request = undefined; this.advice = undefined; this.recovery = undefined;
@@ -96,7 +97,7 @@ export class AiTerrainManeuverGuard {
     if (controls.throttle < 0) return cancel("external-astern-order");
     if (!Number.isFinite(dt) || Math.abs(dt - FIXED_STEP) > 1e-9) return cancel("unsupported-step");
     if (this.recovery) {
-      const result = this.recovery.command(o, controls, scheduler);
+      const result = this.recovery.command(o, controls, scheduler, desiredHeading);
       this.telemetry = this.recovery.getTelemetry();
       if (result.done) {
         this.retryAfter = this.telemetry.phase !== "rejoined" ? o.time + 2 : 0;
@@ -157,7 +158,7 @@ export class AiTerrainManeuverGuard {
       queueAgeSeconds: o.time - this.request.time, predictedContactSeconds: this.advice.contactSeconds,
       reason: confirmed.reason };
     if (confirmed.status !== "clear") return controls;
-    this.recovery = new AiTerrainRecovery(o, controls, this.advice.controls.rudder);
+    this.recovery = new AiTerrainRecovery(o, controls, this.advice.controls.rudder, desiredHeading);
     scheduler.cancel(o.self.id); this.request = undefined; this.advice = undefined;
     // This tick's confirmation is the first executed step of the episode.
     // Reuse its result instead of spending the same prefix budget twice.

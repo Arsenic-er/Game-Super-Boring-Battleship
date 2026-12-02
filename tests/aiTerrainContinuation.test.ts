@@ -62,38 +62,78 @@ function runningGuard() {
   }
   throw new Error("The continuously integrated approach did not enter a real recovery episode");
 }
+function repairingSession() {
+  const state = createInitialState(123, "sea-trials");
+  state.mapId = mapId; state.airSupport = "none"; state.airSquadrons = [];
+  const human = state.ships.find(s => s.id === "player")!; human.position = { x: -5000, y: 0, z: -5000 };
+  const ship = approach(); state.ships = [human, ship];
+  return { ship, session: new LocalBattleSession(state, { experimentalTerrainManeuvers: true }) };
+}
 afterEach(() => vi.restoreAllMocks());
 
 describe("safe continuation after a terrain plan becomes invalid", () => {
-  it("keeps checked neutral ownership during natural repair without declaring that stopping completed recovery", () => {
-    const state = createInitialState(123, "sea-trials");
-    state.mapId = mapId; state.airSupport = "none"; state.airSquadrons = [];
-    const human = state.ships.find(s => s.id === "player")!; human.position = { x: -5000, y: 0, z: -5000 };
-    const ship = approach(); state.ships = [human, ship];
-    const session = new LocalBattleSession(state, { experimentalTerrainManeuvers: true });
-    const initialEngine = ship.modules.engine.health, start = { ...ship.position };
-    let parameterChanges = 0, checkedContinuations = 0, ownerStarted = false, unsafe = 0, releases = 0, rejoined = 0;
-    let previousEngine = initialEngine, actualPath = 0;
-    let lastConfirmation: { shipId: string; engine: number; status: string } | undefined;
+  it("stops the real hull, then moves astern under fresh current-physics certificates during continuous natural repair", () => {
+    const { ship, session } = repairingSession(), initialEngine = ship.modules.engine.health;
+    let previous = shipKinematicParameters(ship), actualPath = 0, settledTicks = 0, lastStoppedTicks = 0;
+    let parameterChanges = 0, checkedNeutrals = 0, checkedReverse = 0, ownerStarted = false, unsafe = 0;
+    let stopPosition: { x: number; z: number } | undefined, reverseDisplacement = 0;
+    const proofs: { id: string; map: string; parameters: ReturnType<typeof shipKinematicParameters>;
+      pose: ReturnType<typeof createShipKinematicSnapshot>; plan: Parameters<AiManeuverScheduler["confirm"]>[3];
+      result: ReturnType<AiManeuverScheduler["confirm"]> }[] = [];
     const confirm = AiManeuverScheduler.prototype.confirm;
     vi.spyOn(AiManeuverScheduler.prototype, "confirm").mockImplementation(function (this: AiManeuverScheduler, id, map, s, plan) {
-      const out = confirm.call(this, id, map, s, plan);
-      lastConfirmation = { shipId: id, engine: s.modules.engine.health, status: out.status };
-      return out;
+      const result = confirm.call(this, id, map, s, plan);
+      proofs.push({ id, map, parameters: shipKinematicParameters(s), pose: createShipKinematicSnapshot(s), plan, result });
+      return result;
     });
     const command = RuleBasedAi.prototype.command;
     vi.spyOn(RuleBasedAi.prototype, "command").mockImplementation(function (this: RuleBasedAi, o, scheduler) {
+      proofs.length = 0;
       const out = command.call(this, o, scheduler);
       if (o.self.id !== ship.id) return out;
-      const telemetry = this.getManeuverTelemetry();
+      const telemetry = this.getManeuverTelemetry(), p = shipKinematicParameters(o.self);
+      const changed = p.engineRatio !== previous.engineRatio || p.steeringRatio !== previous.steeringRatio;
+      if (changed) {
+        expect(p.engineRatio).toBeGreaterThanOrEqual(previous.engineRatio);
+        expect(p.steeringRatio).toBeGreaterThanOrEqual(previous.steeringRatio);
+        parameterChanges++;
+      }
+      previous = p;
       ownerStarted ||= telemetry.phase === "braking";
-      if (ownerStarted && out.throttle > 0) releases++;
-      if (telemetry.phase === "rejoined") rejoined++;
-      if (telemetry.reason === "physical-parameters-changed") {
-        expect(out.throttle).toBe(0); expect(out.rudder).toBe(0);
-        expect(telemetry.phase).toBe("settling");
-        expect(lastConfirmation).toEqual({ shipId: ship.id, engine: o.self.modules.engine.health, status: "clear" });
-        checkedContinuations++;
+      if (ownerStarted) {
+        expect(out.throttle).toBeLessThanOrEqual(0);
+        expect(["rejoined", "recovery-failed", "unverified", "idle"]).not.toContain(telemetry.phase);
+        if (o.self.speedKnots === 0 && o.self.rudder === 0) {
+          settledTicks++;
+          stopPosition ??= { x: o.self.position.x, z: o.self.position.z };
+        } else settledTicks = 0;
+        if (!stopPosition) {
+          expect(out.throttle).toBe(0);
+          if (telemetry.phase !== "braking") expect(out.rudder).toBe(0);
+        }
+        if (changed && telemetry.phase !== "braking") {
+          // Only receipts produced inside THIS command call, from this physical state, are eligible.
+          const last = proofs.at(-1)!;
+          expect(last).toMatchObject({ id: ship.id, map: mapId, parameters: p, pose: createShipKinematicSnapshot(o.self),
+            plan: { brakeToStop: false, segments: [{ durationSeconds: FIXED_STEP, throttle: out.throttle, rudder: out.rudder }] },
+            result: { status: "clear" } });
+          if (out.throttle < 0) {
+            if (checkedReverse === 0) expect(Math.max(settledTicks, lastStoppedTicks)).toBeGreaterThanOrEqual(3);
+            expect(telemetry).toMatchObject({ phase: "retreating", reason: "repair-retreat-checked" });
+            // The accepted short movement and its complete neutral braking tail must precede that one-tick prefix.
+            expect(proofs.slice(0, -1)).toContainEqual(expect.objectContaining({
+              id: ship.id, map: mapId, parameters: p, pose: createShipKinematicSnapshot(o.self),
+              plan: { brakeToStop: true, segments: [{ durationSeconds: FIXED_STEP, throttle: out.throttle, rudder: out.rudder }] },
+              result: expect.objectContaining({ status: "clear", stopped: true }),
+            }));
+            expect(Math.abs(out.rudder)).toBeGreaterThanOrEqual(.5);
+            checkedReverse++;
+          } else {
+            expect(out.rudder).toBe(0);
+            checkedNeutrals++;
+          }
+        }
+        lastStoppedTicks = settledTicks;
       }
       const { sweep } = motion(o.self, out);
       if (sweep.blocked || sweep.rotationBlocked || sweep.budgetExhausted || sweep.contact.blocked) unsafe++;
@@ -104,20 +144,60 @@ describe("safe continuation after a terrain plan becomes invalid", () => {
       background.call(this); checkBudget(this);
     });
     for (let frame = 0; frame < 1200; frame++) {
-      const previous = { ...ship.position }; session.step(new Map(), FIXED_STEP);
-      actualPath += Math.hypot(ship.position.x - previous.x, ship.position.z - previous.z);
-      if (ship.modules.engine.health !== previousEngine) parameterChanges++;
-      previousEngine = ship.modules.engine.health;
+      const from = { ...ship.position }; session.step(new Map(), FIXED_STEP);
+      actualPath += Math.hypot(ship.position.x - from.x, ship.position.z - from.z);
+      if (stopPosition && ship.speedKnots < 0) reverseDisplacement = Math.max(reverseDisplacement,
+        Math.hypot(ship.position.x - stopPosition.x, ship.position.z - stopPosition.z));
       if (shipTerrainFootprintContact(mapId, ship.shipClassId, ship).blocked) unsafe++;
     }
-    expect(parameterChanges).toBeGreaterThan(100); expect(checkedContinuations).toBeGreaterThan(100);
-    expect(ship.modules.engine.health).toBeGreaterThan(initialEngine);
-    expect(unsafe).toBe(0); expect(releases).toBe(0); expect(rejoined).toBe(0);
-    expect(ship.speedKnots).toBe(0); expect(ship.rudder).toBe(0);
-    expect(actualPath).toBeGreaterThan(5);
-    expect(Math.hypot(ship.position.x - start.x, ship.position.z - start.z)).toBeGreaterThan(5);
-    // This is safe arrest/continuation only. Sustained useful travel and rejoin remain separate strict QA gates.
-  }, 10000);
+    expect(parameterChanges).toBeGreaterThan(100); expect(ship.modules.engine.health).toBeGreaterThan(initialEngine);
+    expect(checkedNeutrals).toBeGreaterThan(100); expect(checkedReverse).toBeGreaterThan(100);
+    expect(unsafe).toBe(0); expect(actualPath).toBeGreaterThan(5); expect(reverseDisplacement).toBeGreaterThan(5);
+    // No end-pose requirement: this is a real retreat in progress, not a successful forward rejoin.
+  }, 15000);
+
+  it.each(["engine damage", "empty budget"] as const)("revokes an executing repair retreat on %s", reason => {
+    const { ship, session } = repairingSession();
+    const empty = new AiManeuverScheduler({ maxMotionSteps: 0, maxTerrainQueries: 0 });
+    const original = RuleBasedAi.prototype.command, confirmations = vi.spyOn(AiManeuverScheduler.prototype, "confirm");
+    let reverseTicks = 0, interrupt = false, interrupted = false;
+    vi.spyOn(RuleBasedAi.prototype, "command").mockImplementation(function (this: RuleBasedAi, o, scheduler) {
+      const replace = interrupt && o.self.id === ship.id && reason === "empty budget";
+      if (replace) empty.beginFrame(o.time, [ship.id]);
+      const first = confirmations.mock.calls.length;
+      const out = original.call(this, o, replace ? empty : scheduler);
+      if (o.self.id !== ship.id) return out;
+      const telemetry = this.getManeuverTelemetry();
+      if (telemetry.reason === "repair-retreat-checked" && out.throttle < 0) reverseTicks++;
+      if (interrupt) {
+        expect(o.self.speedKnots).toBeLessThan(0); // Interrupt live movement, not its initial stationary approval.
+        expect({ throttle: out.throttle, rudder: out.rudder }).toEqual(neutral);
+        const last = confirmations.mock.calls.length - 1;
+        expect(last).toBeGreaterThanOrEqual(first);
+        const [id, map, s, plan] = confirmations.mock.calls[last]!;
+        expect(id).toBe(ship.id); expect(map).toBe(mapId);
+        expect(shipKinematicParameters(s)).toEqual(shipKinematicParameters(o.self));
+        expect(plan).toEqual({ segments: [{ ...neutral, durationSeconds: FIXED_STEP }], brakeToStop: false });
+        if (replace) {
+          expect(telemetry.phase).toBe("unverified"); expect(telemetry.reason).toMatch(/budget/);
+          expect(confirmations.mock.results[last]!.value.status).toBe("incomplete");
+          expect(empty.work).toEqual({ motionSteps: 0, terrainQueries: 0 });
+        } else {
+          expect(telemetry).toMatchObject({ phase: "settling", reason: "physical-parameters-changed" });
+          expect(confirmations.mock.results[last]!.value.status).toBe("clear");
+        }
+        const { sweep } = motion(o.self, out);
+        expect(sweep.blocked || sweep.rotationBlocked || sweep.budgetExhausted || sweep.contact.blocked).toBeFalsy();
+        interrupted = true;
+      }
+      return out;
+    });
+    for (let tick = 0; tick < 1200 && reverseTicks < 10; tick++) session.step(new Map(), FIXED_STEP);
+    expect(reverseTicks).toBe(10);
+    if (reason === "engine damage") ship.modules.engine.health *= .5;
+    interrupt = true; session.step(new Map(), FIXED_STEP);
+    expect(interrupted).toBe(true); expect(shipTerrainFootprintContact(mapId, ship.shipClassId, ship).blocked).toBe(false);
+  }, 15000);
 
   it.each([
     ["engine damage", (s: ShipState) => { s.modules.engine.health *= .5; }],
