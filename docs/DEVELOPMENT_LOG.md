@@ -1,3 +1,22 @@
+## 2026-12-02 — Restore on the replacement CPU server
+
+Clone current game main a4c8fcb and private assets 7c288be onto gen-827886.
+Git integrity, 257 asset mirrors, the 1,216-file private archive and twelve
+candidate objects verify. Backup-to-main changes are only GitHub issue forms.
+
+Install project-local SHA-verified Node 24.21.0 and locked dependencies.
+Fresh regular suite: 2,284 passes, eleven existing opt-in skips. TypeScript,
+build, catalog validation and eleven-resource loopback HTTP smoke pass;
+the temporary service closes after the check. Desktop/browser visual and
+hardware acceptance are not claimed. The initial HTTP probe needed relative
+asset URL resolution; no game fix was required.
+
+Strict coastal acceptance still exits 1 on the unchanged progress/rejoin gates.
+Resume on codex/cpu-restore-20261202 with the experimental control still off.
+Update current host/handoff documentation, without changing production code,
+main, backup tags, match duration or copying anything to Windows.
+See SERVER_RECOVERY_2026-12-02.md.
+
 ## 2026-10-24 — Back up both repositories and pause for server expiry
 
 Fast-forward main over all seven development commits through ed4e8ed. Keep

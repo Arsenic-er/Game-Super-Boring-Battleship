@@ -1,6 +1,6 @@
 # Condensed Development Status
 
-Last updated: 2026-10-24
+Last updated: 2026-12-02
 
 This is the current operational handoff. Product decisions are preserved in
 `CONVERSATION_SUMMARY.md`; milestone history is preserved in `DEVELOPMENT_LOG.md`.
@@ -9,16 +9,17 @@ credentials, caches or generated builds in the repositories.
 
 ## Source of truth
 
-- Active server: GPU-821560, `ubuntu@100.64.214.54` over Tailscale; public IPv4
-  `150.65.181.212`. Local SSH alias: `gpu-821560-ts`.
-- Recovery checkpoint: `SERVER_RECOVERY_2026-10-01.md`. Both repositories were
-  restored from `backup-2026-09-17` and every tracked file matched its recorded hash.
-- GPU-273312 and its nested worktree paths are retired; do not reconnect there.
+- Active server: CPU gen-827886, `ubuntu@150.65.181.188`; SSH alias `cpu-827886`.
+  Tailscale alias `cpu-827886-ts` (100.74.95.40) timed out during recovery.
+- Current recovery: `SERVER_RECOVERY_2026-12-02.md`. Full GitHub clones preserve
+  `backup-2026-10-24`; assets, archives and candidate objects verify.
+- GPU-273312 and GPU-821560 are historical hosts; do not reconnect there.
 - Game project: `/home/ubuntu/battleship`
 - Asset project: `/home/ubuntu/battleship-assets`
 - Active checkout: `/home/ubuntu/battleship` (no nested worktree on this server).
 - Project-local runtime: `export PATH="$HOME/battleship/.tools/node/bin:$PATH"`.
-- Active branch: `main`; checkpoint tag `backup-2026-10-24`. Development is paused for server expiry.
+- Active development branch: `codex/cpu-restore-20261202`, from main `a4c8fcb`.
+  The owner resumed development on 2026-12-02; backup tag remains unchanged.
 - Game repository: `Arsenic-er/Game-Super-Boring-Battleship`
 - Asset repository: `Arsenic-er/Game-Super-Boring-Battleship-Assets`
 - Stack: TypeScript 7, Babylon.js 9, Vite 8, Vitest 4, Electron
@@ -29,7 +30,20 @@ development, builds, tests and artifacts stay on the server. Do not create local
 staging or download packages/source/logs without fresh explicit consent. See
 `AGENTS.md`; this overrides the older automatic local-delivery workflow.
 
-## Server expiry backup and pause — 2026-10-24
+## Latest restoration — 2026-12-02
+
+The CPU environment is restored and development resumes. Two-repository integrity,
+257 asset mappings, 1,216 archived files and twelve orphan blobs verify.
+A fresh serial suite passes 2,284 tests with eleven existing opt-in skips;
+build, catalog validation and loopback HTTP delivery pass. No permanent preview
+or local download was enabled. No production source changed during recovery.
+
+The strict 240 s navigation fixtures reproduce the same failed progress/rejoin
+gates. The experiment stays off. Next: explicit final desired-heading input and
+bounded sequential exit planning, without raising existing time/work limits.
+See SERVER_RECOVERY_2026-12-02.md for runtime setup, evidence and limitations.
+
+## Historical server expiry backup and pause — 2026-10-24
 
 The owner requested pushing all current work, merging main and pausing.
 Seven development commits through ed4e8ed are now included in main; no

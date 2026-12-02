@@ -1,3 +1,13 @@
+## Latest operational decision — 2026-12-02
+
+The owner requested restoring from GitHub on the replacement CPU server and
+resuming development. gen-827886 / SSH cpu-827886 is now canonical. Keep both
+repositories under /home/ubuntu; only the server may hold new development files.
+The 2026-10-24 pause is lifted, not the server-only/no-local-download policy.
+Read SERVER_RECOVERY_2026-12-02.md before using old host instructions.
+The immediate engineering continuation remains safe complete coastal escape;
+do not enable the unfinished experiment or relax its acceptance limits.
+
 ## Latest operational decision — 2026-10-24
 
 The owner requested a complete Git backup, merge into main and pause for server

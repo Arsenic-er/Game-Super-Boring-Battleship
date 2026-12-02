@@ -5,7 +5,7 @@
 - Perform all clones, dependency installs, editing, builds, tests, experiments,
   generated results and Git publishing on the designated server.
 - Current canonical paths: `/home/ubuntu/battleship` and `/home/ubuntu/battleship-assets`
-  on GPU-821560. The Windows machine is a remote-control endpoint only.
+  on CPU host gen-827886 (SSH alias cpu-827886). The Windows machine is a remote-control endpoint only.
 - Do not create local development files, repository copies, worktrees, build folders
   or caches. Do not download source, data, models, binaries, full logs or archives.
   A specific file download requires fresh explicit owner consent.
