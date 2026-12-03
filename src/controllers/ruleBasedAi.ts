@@ -929,7 +929,8 @@ export class RuleBasedAi implements Controller {
         observation.self.position,
         desiredHeading,
         observation.self.shipClassId,
-        // An intermediate waypoint is a corner, not an order to keep sailing straight beyond it.
+        // A waypoint or moving station is the end of this steering leg. Check stopping
+        // distance and hull clearance, not a further kilometre beyond the rendezvous.
         formationSteering && formation.waypointDistance !== undefined
           ? Math.max(formation.waypointDistance, forwardStoppingDistance(observation.self)) + getShipClass(observation.self.shipClassId).length * .6
           : undefined,
@@ -954,7 +955,13 @@ export class RuleBasedAi implements Controller {
     // proportional fine alignment alone decays before the useful firing angle.
     const stationTurn = !formationSteering && firingStationManeuver && !evadingTorpedo && !closeQuartersRetreat
       && !collisionRisk && !navigation.recovering && Math.abs(headingError) > .05;
-    const rudder = stationTurn ? Math.sign(headingError) * .82 : clamp(headingError * 1.25, -.82, .82);
+    // At a verified, stopped coastal pivot a proportional helm can spend minutes
+    // unwinding before the relay allows headway. Use the installed rudder's
+    // normal authority; leave the regular throttle and hull constraints intact.
+    const stationaryPivot = formationSteering && formation.bufferExit && !collisionRisk
+      && !navigation.recovering && Math.abs(observation.self.speedKnots) < 1 && Math.abs(headingError) > .22;
+    const rudder = stationaryPivot ? Math.sign(headingError)
+      : stationTurn ? Math.sign(headingError) * .82 : clamp(headingError * 1.25, -.82, .82);
     const stoppingDistance = forwardStoppingDistance(observation.self);
     const stationArrivalRadius = tacticalObjectivePush
       ? capturePlan?.arrivalRadiusMeters ?? 95 : supportPlan?.arrivalRadiusMeters ?? 220;

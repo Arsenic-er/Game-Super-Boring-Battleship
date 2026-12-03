@@ -91,6 +91,7 @@ export class SurfaceFormationNavigator {
     if (!this.plan || o.time >= this.nextPlan) {
       const old = this.alternate; this.localExit = false;
       this.plan = { mode: "recovery", arrivalRadiusMeters: radius };
+      let fallback: { candidate: number; plan: ObjectiveCapturePlan } | undefined;
       for (let candidate = 0; candidate < 5; candidate++) {
         const goal = stationFor(candidate);
         if (shipTerrainFootprintContact(o.mapId, o.self.shipClassId, {position: goal, heading: leader.heading}).blocked
@@ -101,12 +102,25 @@ export class SurfaceFormationNavigator {
         const future = { x: goal.x+Math.sin(leader.heading)*anticipation, y: goal.y, z: goal.z+Math.cos(leader.heading)*anticipation };
         if (anticipation > 5 && firstNavigationHazard(o.mapId,goal,future,shipDraftMeters(o.self.shipClassId)+1,
           Math.max(hull.beam*.6+12,hull.length*.35))) continue;
+        // A station on the other side of an island cannot screen the leader.
+        if (firstNavigationHazard(o.mapId, leader.position, goal, shipDraftMeters(o.self.shipClassId), 0)) continue;
         // Compensate the graph's 0.3-radius station offset to request this exact goal.
         const plan = this.route.plan(o.mapId, o.self, { center: { ...goal, x: goal.x + .3 }, radius: 1 }, 0, o.time);
         if (plan.mode === "recovery") continue;
+        const routed = plan.mode === "waypoint" ? this.route.visibleContinuation(o.mapId, o.self) ?? plan : plan;
+        if (routed.mode === "waypoint") {
+          // Prefer an immediately reachable slot; keep the first safe detour
+          // if all available positions require sailing around an obstacle.
+          fallback ??= { candidate, plan: routed };
+          continue;
+        }
         this.alternate = candidate;
-        this.plan = plan.mode === "waypoint" ? this.route.visibleContinuation(o.mapId, o.self) ?? plan : plan;
+        this.plan = routed;
         break;
+      }
+      if (this.plan.mode === "recovery" && fallback) {
+        this.alternate = fallback.candidate;
+        this.plan = fallback.plan;
       }
       if (this.relay && distance(this.relay, o.self.position) < 12) this.relay=undefined;
       if (!this.relay && (this.plan.mode==="recovery" || (this.coastBrake && Math.abs(o.self.speedKnots)<1.5))) {
@@ -163,7 +177,7 @@ export class SurfaceFormationNavigator {
       this.coastBrake=!!risk && !(risk.distanceFraction === 0 && canExitNavigationContact(o.mapId,o.self.position,at(2),draft,pad));
     }
     const throttle = this.localExit ? (error > .22 ? 0 : .2) : this.coastBrake ? 0 : Math.min(target, alignmentCap);
-    return { heading, throttle, bufferExit:this.localExit, waypointDistance: (nearStoppedSlot || this.plan.mode === "waypoint") && point ? distance(o.self.position, point) : undefined, telemetry: { station, distanceMeters: gap,
+    return { heading, throttle, bufferExit:this.localExit, waypointDistance: point ? distance(o.self.position, point) : undefined, telemetry: { station, distanceMeters: gap,
       phase: detour || this.coastBrake ? "avoiding" : gap <= radius ? "on-station" : "rejoining" } };
   }
 }

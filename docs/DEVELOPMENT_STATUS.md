@@ -34,6 +34,8 @@ staging or download packages/source/logs without fresh explicit consent. See
 
 On the big map select a friendly AI ship, choose Follow (astern) or Cover (flank), then choose a living friendly leader, including your own ship. Markers and the ship list both work. Esc closes the map; only Revoke cancels the accepted order. This is not a LAN or enemy command. The leader, role and slot outlive the temporary route; followers check whole-hull clearance and can seek a temporary station when their own slot enters terrain. No position warps.
 
+The Agano regression now has its own test: `node scripts/qa/agano-rejoin.mjs --working`. In the unchanged opening, the same Agano must first hold its original cover slot, physically detour around terrain, return without another order and finish inside that original slot, with its own hull clear on every frame. The leader’s independent shallow-water contact is reported separately. See the latest development log for timings and remaining limitations.
+
 Verification: the real browser map was exercised with desktop marker clicks and touch/list selection. For the original 1,200-second, seed-464852 Richelieu 7v7 see the development log: distinguish a course blocked *ahead*, a direct segment blocked during *first* rendezvous, and returning to a previously held station after the ships are separated by terrain. Also run `node scripts/qa/surface-order-moving-leader.mjs` for a deterministic physical regression of that last sequence. Reported phases alone are not evidence of arrival; a safe temporary station may differ from the original.
 
 ## Experimental coastal exits — 2026-12-03

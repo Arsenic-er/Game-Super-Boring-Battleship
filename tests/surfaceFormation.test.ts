@@ -3,6 +3,7 @@ import { createDeveloperShipState, createInitialState, observe } from "../src/si
 import { LocalBattleSession } from "../src/session/localBattleSession";
 import { SurfaceFormationNavigator, surfaceFormationStation, surfaceStationRadius } from "../src/controllers/surfaceFormation";
 import { shipTerrainFootprintContact } from "../src/sim/shipFootprint";
+import { firstNavigationHazard, shipDraftMeters } from "../src/maps/atollMap";
 import { FIXED_STEP } from "../src/sim/config";
 import type { Team } from "../src/sim/types";
 
@@ -72,6 +73,42 @@ describe("persistent local surface orders", () => {
     leader.position={x:-3000,y:0,z:0};state.time=3;
     expect(nav.command(observe(state,escort.id))!.telemetry.station).toEqual(surfaceFormationStation(escort,leader,order));
     expect(escort.surfaceOrder).toBe(order);
+  });
+
+  it("uses the reachable flank while a shoal cuts the direct leg to the preferred station", () => {
+    const { state, leader, session } = setup();
+    leader.position = { x: 300, y: 0, z: -1400 }; leader.heading = 0;
+    const escort = createDeveloperShipState({ id: "escort", team: "player", shipClassId: "agano",
+      position: { x: 300, y: 0, z: -700 }, heading: 0, aiControlled: true });
+    state.ships = [leader, escort];
+    expect(session.setSurfaceOrder(escort.id, "cover", leader.id)).toBe(true);
+    const order = escort.surfaceOrder!;
+    const preferred = surfaceFormationStation(escort, leader, order);
+    const hazardTo = (to: typeof preferred) =>
+      firstNavigationHazard(state.mapId, escort.position, to, shipDraftMeters(escort.shipClassId), 0);
+    expect(shipTerrainFootprintContact(state.mapId, escort.shipClassId, { position: preferred, heading: 0 }).blocked).toBe(false);
+    expect(hazardTo(preferred)?.zone.id).toBe("central-shoal-se");
+    const nav = new SurfaceFormationNavigator();
+    const temporary = nav.command(observe(state, escort.id))!.telemetry.station;
+    expect(temporary.x).toBeLessThan(leader.position.x);
+    expect(hazardTo(temporary)).toBeUndefined();
+    expect(escort.surfaceOrder).toBe(order);
+  });
+
+  it("does not turn away from a reachable moving station because the mountain lies beyond it", () => {
+    const { state, leader, session } = setup();
+    leader.position = { x: 450, y: 0, z: -2700 }; leader.heading = 0; leader.speedKnots = 7;
+    const escort = createDeveloperShipState({ id: "escort", team: "player", shipClassId: "agano",
+      position: { x: 0, y: 0, z: 0 }, heading: 0, aiControlled: true });
+    state.ships = [leader, escort];
+    expect(session.setSurfaceOrder(escort.id, "cover", leader.id)).toBe(true);
+    const slot = surfaceFormationStation(escort, leader, escort.surfaceOrder!);
+    escort.position = { ...slot, z: slot.z - 180 };
+    const draft = shipDraftMeters(escort.shipClassId);
+    expect(firstNavigationHazard(state.mapId, escort.position, slot, draft, 30)).toBeUndefined();
+    expect(firstNavigationHazard(state.mapId, escort.position, { ...escort.position, z: escort.position.z + 1000 }, draft, 30)?.zone.id).toBe("mountain-se");
+    session.step(new Map(), FIXED_STEP);
+    expect(escort.aiDecision?.desiredHeading).toBeCloseTo(0, 4);
   });
 
   it("retains one order through a physical island detour and arrives at a stopped leader without another click", () => {
