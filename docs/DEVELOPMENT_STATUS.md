@@ -60,17 +60,30 @@ in isolated sessions) respects the 1,024-step / 64-query frame limits. All 934
 unverified ticks returned neutral. The last ship waited up to 2.57 s; order
 fairness remains open.
 
-Release blocker: in the natural 7v7 clear-weather fleet fixture (seed 464852),
-Richelieu calibration-a-5 made 0 m of progress in the final five minutes with
-experimental recovery, versus 2,182 m with ordinary navigation. The measured
-continuous cruising standstill was 897.233 s (baseline 36.017 s). In its last
-escape episode the requested headings flipped at 295.98 s (199.5° to -21.9°) and
-302.23 s (1.9° to 176.0°), cancelling both reverse legs. The second lasted only
-0.45 s. Both counted against the attempt limit, after which the planner checked
-only the forward order and never found an exit. The ship was not grounded. The
-last command above is a release gate and is expected to return non-zero at this checkpoint.
-Next: address interrupted-leg accounting without weakening contact checks,
-the shared work cap or the recovery deadline, then rerun the full fleet gate.
+**Richelieu gate now passes.** In the deterministic clear 7v7 (seed 464852,
+20 minutes), a second reversal cancelled an astern order after just 0.45 s.
+The older guard used both retreat attempts by then and only considered forward
+movement. An astern order interrupted before the hull has moved 5 m can now be
+replaced once per episode. The ship settles and checks a new, straight astern
+leg and its complete stopping tail. It does not inherit clearance or reset the
+100 s deadline. Emergency commands retain priority.
+
+| Same ship and initial fleet | Travel in final 300 s | Longest continuous near-standstill while cruising |
+| --- | ---: | ---: |
+| Standard AI (unchanged control) | 2,182.292 m | 36.017 s |
+| Experimental before (96cbb7b) | 0 m | 897.233 s |
+| Experimental after | 556.055 m | 3.600 s |
+
+The fixed ship naturally stopped at 304.25 s, began the checked replacement
+at 304.38 s and returned control to normal navigation at 341.53 s. It had
+retreated 50.88 m. Of the final 300 s, 258.983 s counted as cruising
+(495.801 m). The control's final state hash matched the saved baseline.
+
+The two core and three nearby terrain fixtures and all eight shared-budget
+checks still pass. Keep the flag off for ordinary games: this gate demonstrates
+one ship and one seed, not fleet-wide parity, fair scheduling or device FPS.
+Next: test other seeds and spawn sides before changing the default. Tactical-only
+play proposals referencing Ultimate Admiral: Dreadnoughts are in GAME_DESIGN.md.
 
 ## Previous restoration — 2026-12-02
 

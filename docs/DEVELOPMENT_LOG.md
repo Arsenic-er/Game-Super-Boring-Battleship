@@ -1,3 +1,16 @@
+## 2026-12-03 — Richelieu recovers after an interrupted astern order
+
+A short interrupted reverse no longer consumes the last opportunity to leave
+the shore: the controller can verify one straight replacement from a measured
+standstill. Contact checks, per-frame work limits and the 100-second episode
+deadline are unchanged. A targeted regression fails against the old controller.
+
+On the same 20-minute clear 7v7 the watched Richelieu's final five-minute
+travel rises from 0 m to 556.055 m. Continuous cruising standstill falls from
+897.233 s to 3.600 s. Ordinary navigation produces the original final-state
+hash. Focused tests pass (54). The production web build passes. Default
+single-player and LAN gameplay are unchanged. See DEVELOPMENT_STATUS.md.
+
 ## 2026-12-03 — Experimental AI resumes navigation from two near-shore approaches
 
 Pass the final navigation heading to the terrain planner. Check each reverse or

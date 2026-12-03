@@ -57,7 +57,7 @@ const maxSteps = Math.round(BATTLE_DURATION_SECONDS / FIXED_STEP);
 const lateStartStep = Math.round((BATTLE_DURATION_SECONDS - windowSeconds) / FIXED_STEP);
 let decision, beforeFlip, calls = 0, planningCalls = 0, steps = 0, stationarySteps = 0, longestSteps = 0;
 let lateSteps = 0, lateCruisingSteps = 0, lateMeters = 0, lateCruisingMeters = 0, cruiseSteps = 0;
-let anyNonfinite = false;
+let anyNonfinite = false, activeCancellation;
 const flips = [], humanCommands = new Map(), rounded = n => Math.round(n * 1000) / 1000;
 const originalCommand = RuleBasedAi.prototype.command;
 try {
@@ -72,7 +72,9 @@ try {
         guard: guard.phase, reason: guard.reason ?? null, attempts: guard.attempts ?? 0, throttle: out.throttle, rudder: out.rudder };
       if (decision.reason === "recovery-heading-changed" && decision.guard === "holding"
           && !(beforeFlip?.reason === decision.reason && beforeFlip.guard === decision.guard)) {
-        flips.push({ before: beforeFlip, after: decision });
+        activeCancellation = { before: beforeFlip, after: decision, at: { x: o.self.position.x, z: o.self.position.z },
+          firstResumedControl: null, firstMovedFiveMeters: null, verifiedRejoin: null };
+        flips.push(activeCancellation);
       }
       beforeFlip = decision;
     }
@@ -86,6 +88,14 @@ try {
       assert.ok(decision, "Watched live AI did not receive an order this tick");
       const meters = Math.hypot(target.position.x - x, target.position.z - z);
       if (!Number.isFinite(meters)) anyNonfinite = true;
+      // Post-step evidence for this interruption only (until another cancellation).
+      if (activeCancellation) {
+        const c = activeCancellation;
+        if (c.firstResumedControl == null && decision.throttle !== 0) c.firstResumedControl = decision.time;
+        if (c.firstMovedFiveMeters == null && Math.hypot(target.position.x - c.at.x, target.position.z - c.at.z) >= 5)
+          c.firstMovedFiveMeters = rounded(state.time);
+        if (decision.guard === "rejoined") c.verifiedRejoin ??= decision.time;
+      }
       const cruising = decision.navigation === "cruising";
       if (cruising) cruiseSteps++;
       stationarySteps = cruising && meters <= stationaryMetersPerSecond * FIXED_STEP ? stationarySteps + 1 : 0;

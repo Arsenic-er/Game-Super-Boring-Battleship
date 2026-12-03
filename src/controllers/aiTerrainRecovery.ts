@@ -20,6 +20,7 @@ interface Receipt {
 const neutral: Controls = { throttle: 0, rudder: 0 };
 const REPAIR_PROOF_SECONDS = 6;
 const MAX_REPAIR_RETREAT_SECONDS = 60;
+const MIN_LEG_PROGRESS_METERS = 5;
 const astern: Controls = { throttle: -.25, rudder: 0 };
 const angleDistance = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
@@ -59,6 +60,7 @@ export class AiTerrainRecovery {
   private previousControls: Controls;
   private executedSeconds = 0;
   private attempts = 0;
+  private straightRetry = false;
   private turnAttempts = 0;
   private leg: ShipManeuverSegment = { ...neutral, durationSeconds: 0 };
   private desiredHeading?: number;
@@ -135,7 +137,16 @@ export class AiTerrainRecovery {
       // stationary evidence from accumulating.
     }
     // A tracking adjustment is not a new escape direction; a reversed order is.
-    if (headingStale(this.legHeading)) hold("recovery-heading-changed");
+    if (headingStale(this.legHeading)) {
+      // A tactical reversal just after engaging reverse is not a completed escape.
+      // Grant one replacement per episode, never additional time or unchecked power.
+      if (this.phase === "retreating" && this.retreatStart && !this.straightRetry
+        && Math.hypot(o.self.position.x - this.retreatStart.x, o.self.position.z - this.retreatStart.z) < MIN_LEG_PROGRESS_METERS) {
+        this.attempts--;
+        this.straightRetry = true;
+      }
+      hold("recovery-heading-changed");
+    }
     if (!this.explorationExhausted && o.time - this.startedAt > 100) hold("recovery-deadline", true);
     if (this.phase === "braking" && (Math.abs(controls.throttle - this.previousControls.throttle) > .35
       || Math.abs(controls.rudder - this.previousControls.rudder) > .65)) return fail("recovery-orders-changed");
@@ -165,7 +176,7 @@ export class AiTerrainRecovery {
       if (this.stoppedEnd && (Math.hypot(o.self.position.x - this.stoppedEnd.position.x,
         o.self.position.z - this.stoppedEnd.position.z) > .2 || angleDistance(o.self.heading, this.stoppedEnd.heading) > .01)) {
         hold("recovery-stop-diverged");
-      } else if (this.retreatStart && Math.hypot(o.self.position.x - this.retreatStart.x, o.self.position.z - this.retreatStart.z) < 5) {
+      } else if (this.retreatStart && Math.hypot(o.self.position.x - this.retreatStart.x, o.self.position.z - this.retreatStart.z) < MIN_LEG_PROGRESS_METERS) {
         hold("retreat-made-no-progress", true);
       } else if (o.time - this.parametersChangedAt >= .25) {
         this.retreatStart = undefined; this.legHeading = undefined; this.stoppedEnd = undefined;
@@ -230,7 +241,9 @@ export class AiTerrainRecovery {
               }
               this.executedSeconds = 0;
               if (this.phase === "retreating" || this.phase === "turning") {
-                this.legHeading = r.desiredHeading;
+                // A checked straight withdrawal clears space behind the current hull,
+                // independently of the tactical bearing. The guard still yields to emergencies.
+                this.legHeading = this.phase === "retreating" && this.straightRetry ? undefined : r.desiredHeading;
                 this.retreatStart = { x: o.self.position.x, z: o.self.position.z };
               }
               this.settledTicks = 0; this.request = undefined;
@@ -243,7 +256,7 @@ export class AiTerrainRecovery {
         const exitRudder = this.desiredHeading === undefined ? undefined : helmForHeading(o.self.heading, this.desiredHeading);
         const turn = exitRudder === undefined ? { durationSeconds: 12, throttle: .18, rudder: controls.rudder }
           : { durationSeconds: 12, throttle: .045, rudder: exitRudder };
-        const reverse = exitRudder === undefined ? { durationSeconds: 30, ...astern }
+        const reverse = this.straightRetry || exitRudder === undefined ? { durationSeconds: 30, ...astern }
           : { durationSeconds: 54, throttle: -.25, rudder: exitRudder };
         const plans = [
           { segments: [{ durationSeconds: 24, ...controls }], brakeToStop: true },
