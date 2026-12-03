@@ -10,6 +10,11 @@ travel rises from 0 m to 556.055 m. Continuous cruising standstill falls from
 897.233 s to 3.600 s. Ordinary navigation produces the original final-state
 hash. Focused tests pass (54). The production web build passes. Default
 single-player and LAN gameplay are unchanged. See DEVELOPMENT_STATUS.md.
+The fixed 72,000-frame experimental replay was run twice with identical final
+state hashes. In the regular validation groups, 2,290 tests passed and eleven
+optional tests skipped. One unrelated clear-weather aircraft symmetry case
+exceeded its normal 5 s timeout; its assertions passed in a diagnostic run in
+6.49 s with a 15 s allowance. No test timeout or gameplay default was changed.
 
 ## 2026-12-03 — Experimental AI resumes navigation from two near-shore approaches
 
