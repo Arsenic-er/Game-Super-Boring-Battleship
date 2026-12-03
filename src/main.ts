@@ -286,8 +286,15 @@ const developerObserverHud = document.createElement("aside");
 developerObserverHud.className = "developer-observer-hud";
 developerObserverHud.hidden = true;
 gameShell.append(developerObserverHud);
+// Surface orders belong to the single-player authority, not the rendered LAN snapshot.
+const canIssueSurfaceOrders = (): boolean => started && !paused && state.status === "running"
+  && session.state === state && lanRuntime?.role === "none"
+  && activeControlledShipId(developerView) === "player";
 tacticalMap = new TacticalMap(gameShell, {
   locale: settings.locale,
+  canIssueSurfaceOrders,
+  onSurfaceOrder: (shipId, kind, targetId) => canIssueSurfaceOrders()
+    && tacticalMap.isExpanded() && session.setSurfaceOrder(shipId, kind, targetId),
   onOpen: () => {
     gameShell?.classList.remove("hud-details-held");
     input.setSuppressed(true);

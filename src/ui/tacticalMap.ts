@@ -1,6 +1,7 @@
 import type { AirMissionCommand, AircraftRole, AirSquadronState, BattleState, PlayerTargetView, ShipState } from "../sim/types";
 import { HYDRO } from "../sim/config";
 import { battleMapDefinition, terrainContour, type BattleMapId } from "../maps/atollMap";
+import { TacticalSurfaceOrders, type SurfaceMapOptions } from "./tacticalSurfaceOrders";
 import type { GameLocale } from "../i18n/gameLocale";
 import { DEFAULT_GAME_LOCALE } from "../i18n/gameLocale";
 import { tacticalAirText, type TacticalAirText } from "../i18n/tacticalAirLocale";
@@ -20,7 +21,7 @@ export interface MapPoint {
   y: number;
 }
 
-export interface TacticalMapOptions {
+export interface TacticalMapOptions extends SurfaceMapOptions {
   onOpen?: () => void;
   onClose?: () => void;
   locale?: GameLocale;
@@ -431,6 +432,7 @@ export class TacticalMap {
   private readonly overlay: HTMLElement;
   private readonly compassNeedle: HTMLElement;
   private readonly airCommands: TacticalAirCommandController;
+  private readonly surface: TacticalSurfaceOrders;
   private readonly zoomLabel: HTMLOutputElement;
   private readonly zoomButtons: HTMLButtonElement[];
   private readonly airStatusTitle: HTMLElement;
@@ -520,14 +522,26 @@ export class TacticalMap {
     statusRail.setAttribute("aria-label", tacticalAirText(this.locale).squadronStatus);
 
     minimapPanel.addEventListener("click", () => this.open());
-    this.airCommands = new TacticalAirCommandController(largeMap, airLayer, () => {
-      if (this.lastState) this.drawLargeMap(this.lastState, this.lastContacts);
-    }, this.locale);
+    const redraw = () => {
+      if (this.expanded && this.lastState) this.drawLargeMap(this.lastState, this.lastContacts);
+    };
+    this.surface = new TacticalSurfaceOrders(this.locale, this.options, () => this.airCommands.resetInteraction(true), redraw);
+    mapBody.before(this.surface.panel);
+    this.airCommands = new TacticalAirCommandController(largeMap, airLayer, redraw, this.locale, {
+      tap: (point, radius, airDistance) => this.surface.tap(point, radius, airDistance),
+      leave: () => this.surface.clear(),
+    });
     minimapPanel.addEventListener("keydown", (event) => {
       if (event.code === "Enter") {
         event.preventDefault();
         this.open();
       }
+    });
+    largeMap.addEventListener("pointermove", (event) => {
+      if (event.pointerType === "touch" || event.buttons !== 0) return;
+      const rect = largeMap.getBoundingClientRect();
+      const name = this.surface.hoverLabel({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+      if (largeMap.title !== name) largeMap.title = name;
     });
     largeMap.addEventListener("wheel", (event) => {
       if (event.buttons !== 0 || event.deltaY === 0) return;
@@ -548,6 +562,7 @@ export class TacticalMap {
   setLocale(locale: GameLocale): void {
     this.locale = locale;
     this.airCommands.setLocale(locale);
+    this.surface.setLocale(locale);
     const label = tacticalAirText(locale).squadronStatus;
     this.airStatusTitle.textContent = label;
     this.airStatusTitle.closest("aside")?.setAttribute("aria-label", label);
@@ -570,6 +585,7 @@ export class TacticalMap {
 
   close(): void {
     if (!this.expanded) return;
+    this.surface.clear();
     this.airCommands.suspendInteraction();
     this.expanded = false;
     this.overlay.hidden = true;
@@ -604,6 +620,11 @@ export class TacticalMap {
   }
 
   resetForBattle(): void {
+    // A new battle restarts simulation time at zero. Old paint timestamps must not
+    // freeze formation status and hit testing until the old match duration elapses.
+    this.lastState = undefined; this.lastContacts = [];
+    this.lastDrawTime = -1; this.lastLargeMapDrawTime = -1;
+    this.surface.clear();
     this.airCommands.resetForBattle();
     this.largeMapView = { centerX: 0, centerZ: 0, halfExtent: LARGE_MAP_MAX_HALF_EXTENT };
     this.updateZoomLabel();
@@ -960,6 +981,10 @@ export class TacticalMap {
       centerX: center.x, centerY: center.y, scale,
       worldCenterX, worldCenterZ,
     });
+    this.surface.sync(state.ships.filter(s => s.team === "player").map((ship, i) => ({
+      ship, number: i + 1, point: project(ship.position.x, ship.position.z),
+    })).filter(m => m.ship.hull > 0));
+    this.surface.drawSelection(context);
     this.renderAirStatus(state);
     const byId = new Map(entities.map((entity) => [entity.id, entity]));
     context.save();

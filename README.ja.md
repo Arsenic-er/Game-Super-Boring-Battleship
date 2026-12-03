@@ -40,6 +40,8 @@
 | `H` | 長押しで船体を応急修理 |
 | `M` / `F3` / `Esc` | 戦術マップ / デバッグ / 終了または一時停止 |
 
+シングルプレイの艦隊指示：`M` でマップを開き、味方の AI 艦を選んで「追従」または「護衛」を押し、対象の艦（自艦も可）を選びます。マップを閉じても指示は続きます。解除するときは「任務を解除」を押します。
+
 ## Windowsでの起動
 
 [Releases](https://github.com/Arsenic-er/Game-Super-Boring-Battleship/releases/latest) から最新のWindows x64 ZIPを取得し、1つのフォルダーへ完全に展開して `Super Boring Battleship Game.exe` を実行してください。EXEを `resources` フォルダーやDLLから分離して移動しないでください。インストールは不要です。未署名の開発版のためSmartScreenが警告する場合があります。

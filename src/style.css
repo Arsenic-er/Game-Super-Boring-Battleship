@@ -1833,3 +1833,24 @@ body[data-locale="ru-RU"] .menu-tabs button { font-size: 11px; }
   .mode-choice, .multiplayer-grid, .multiplayer-lobby-grid { grid-template-columns: 1fr; }
   .multiplayer-room-list { max-height: 34vh; }
 }
+
+/* Map-only orders. One roster picker when idle; actions appear on selection. */
+.map-surface-orders {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  margin: 4px 0 10px; padding: 6px 9px; min-width: 0;
+  color: #d6e7e6; background: #0b2530; border-left: 2px solid #71ccc1; font-size: 12px;
+}
+.map-surface-orders [hidden], .map-surface-orders[hidden] { display: none; }
+.map-surface-orders > strong { color: #a3dfd5; }
+.map-surface-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.map-surface-orders button, .map-surface-orders select {
+  font: inherit; min-height: 32px; max-width: 100%; border: 1px solid #56837f;
+  padding: 3px 9px; background: #122e38; color: #e1f4ec; cursor: pointer;
+}
+.map-surface-orders button:focus-visible, .map-surface-orders select:focus-visible { outline: 2px solid #edd98b; }
+.map-surface-orders button:hover { background: #24525a; }
+.map-surface-status { color: #f6d891; }
+.large-map-stage .large-map-canvas { touch-action: none; }
+@media (pointer: coarse) {
+  .map-surface-orders select, .map-surface-orders button { min-height: 44px; }
+}

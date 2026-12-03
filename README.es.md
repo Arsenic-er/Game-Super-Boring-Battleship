@@ -40,6 +40,8 @@ Todavía es un prototipo en desarrollo. Los gráficos, el equilibrio, los modelo
 | `H` | Mantener para reparar el casco |
 | `M` / `F3` / `Esc` | Mapa táctico / depuración / salir o pausar |
 
+Órdenes en solitario: pulsa `M`, selecciona un buque aliado de la IA, elige «Seguir» o «Dar cobertura» y selecciona el buque líder (puede ser el tuyo). Cerrar el mapa no anula la orden. Para cancelarla, pulsa «Retirar orden».
+
 ## Inicio en Windows
 
 Descarga el ZIP x64 más reciente desde [Releases](https://github.com/Arsenic-er/Game-Super-Boring-Battleship/releases/latest), extráelo por completo en una sola carpeta y ejecuta `Super Boring Battleship Game.exe`. No muevas el EXE fuera de la carpeta que contiene `resources` y los archivos DLL. No requiere instalación. SmartScreen puede advertir que la compilación independiente no está firmada.

@@ -40,6 +40,8 @@
 | `H` | 按住进行舰体抢修 |
 | `M` / `F3` / `Esc` | 战术地图 / 调试 / 退出或暂停 |
 
+单人友舰指令：按 `M`，选一艘友方 AI 舰，点「跟随」或「掩护」，再点领舰（也可以选本舰）。关闭地图不会撤销指令；需要取消时选「解除任务」。
+
 ## Windows 使用
 
 从 [Releases](https://github.com/Arsenic-er/Game-Super-Boring-Battleship/releases/latest) 下载最新 Windows x64 ZIP，完整解压到同一个文件夹后双击 `Super Boring Battleship Game.exe`。请勿把 EXE 单独移出 `resources` 目录和 DLL 所在的游戏文件夹。程序无需安装；SmartScreen 可能因独立测试版未签名而提示未知发布者。

@@ -1,3 +1,15 @@
+## 2026-12-03 — Persistent friendly ship orders on the tactical map
+
+The single-player big map can assign or revoke Follow and Cover without pausing the simulation. A ship retains both its leader and its numbered station while enemy threats, traffic and coastlines temporarily change its steering. Added translated controls in the seven supported languages and desktop / touch browser coverage; the LAN protocol is unchanged.
+
+The ordinary Richelieu fixture uses 7v7, the clear atoll, fleet aviation, seed 464852 and 72,000 fixed steps (20 minutes). At the opening Kagero first held its stern station, began avoiding the southeast mountain on its intended course at 740.5 s, traveled 852.50 m (268.42 m lateral), re-entered the original station at 890 s and held it through 895 s without a second order. This was a hazard ahead, not an island proven to lie between the two ships. With orders issued at 310 s in the same baseline, Edinburgh’s route straight to its original cover station was obstructed at 310.5 s. It went around the mountain, entered the station at 529.5 s and remained through 534.5 s. Cleveland confirmed its initial follow station at 816.5 s. Neither lost its order. These are two separate replays, not events from a single playthrough.
+
+The separate moving-leader regression verifies the stricter sequence against the whole hull each physics tick. It starts the Edinburgh in position before a moving Richelieu draws the station across a shoal, issues one order, and holds the original station criterion throughout. Re-entry at 630.75 s; five seconds confirmed at 635.75 s. Both hulls remained clear across all 63,000 ticks. It tests one route, not every combat situation. Uncommanded fleet motion has its own regression.
+
+Known limits of the fleet probes: in the ordinary opening, Agano retained its cover assignment but was still outside its preferred station at the time limit; its local clearance maneuver waited several minutes to align at low speed. In experimental late rendezvous Edinburgh returned to the cover station but Cleveland did not reach the original following station before the end. A living follower keeping its order is not counted as successful rendezvous. The production navigation default has not changed.
+
+Reproduce in a server checkout with the project Node runtime: `node scripts/qa/fleet-surface-orders.mjs --experimental-terrain-maneuvers=false --scenario=opening` or `--scenario=rendezvous`; use `node scripts/qa/surface-order-moving-leader.mjs` for the isolated strict case and `node scripts/qa/surface-orders-map.mjs` for actual browser input. The fleet probe records each missing witness explicitly, separately from command loss. Reports stay under ignored `.qa/`.
+
 ## 2026-12-03 — Richelieu recovers after an interrupted astern order
 
 A short interrupted reverse no longer consumes the last opportunity to leave

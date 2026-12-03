@@ -152,6 +152,7 @@ export class TacticalAirCommandController {
     layer: HTMLElement,
     private readonly requestDraw: () => void,
     private locale: GameLocale = DEFAULT_GAME_LOCALE,
+    private readonly surface?: { tap(point: { x: number; y: number }, radius: number, nearestAircraft: number): boolean; leave(): void },
   ) {
     const marquee = layer.querySelector<HTMLElement>(".map-marquee");
     const patrolPreview = layer.querySelector<HTMLElement>(".map-patrol-preview");
@@ -303,6 +304,7 @@ export class TacticalAirCommandController {
 
   handleKeyDown(event: KeyboardEvent): boolean {
     if (event.code === "KeyC") {
+      this.surface?.leave();
       event.preventDefault();
       this.contextMenu.hidden = true;
       this.palette.hidden = !this.palette.hidden;
@@ -348,6 +350,7 @@ export class TacticalAirCommandController {
   private onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0 && event.button !== 2) return;
     event.preventDefault();
+    if (event.button === 2) this.surface?.leave();
     this.contextMenu.hidden = true;
     const start = this.canvasPoint(event);
     const kind: GestureKind = event.button === 0
@@ -381,7 +384,7 @@ export class TacticalAirCommandController {
       gesture.current.x - gesture.start.x,
       gesture.current.y - gesture.start.y,
     );
-    if (gesture.kind === "select") this.finishSquadronSelection(gesture, distance);
+    if (gesture.kind === "select") this.finishSquadronSelection(gesture, distance, event.pointerType === "touch");
     else if (gesture.kind === "right") this.finishDefaultRightClick(gesture);
     else if (gesture.kind === "targetRect") this.finishTargetSelection(gesture, distance);
     else this.finishPatrol(gesture);
@@ -439,9 +442,15 @@ export class TacticalAirCommandController {
       .sort((left, right) => left.distance - right.distance)[0]?.entity;
   }
 
-  private finishSquadronSelection(gesture: PointerGesture, distance: number): void {
-    const ids = distance < 6
-      ? [this.nearestEntity(gesture.current, ["friendlySquadron"])?.id].filter(Boolean) as string[]
+  private finishSquadronSelection(gesture: PointerGesture, distance: number, touch: boolean): void {
+    const tap = distance < (touch ? 9 : 6);
+    const radius = touch ? 22 : 16;
+    const air = tap ? this.nearestEntity(gesture.current, ["friendlySquadron"], radius) : undefined;
+    if (tap && !gesture.shiftKey && !this.mode && this.surface?.tap(gesture.current, radius,
+      air ? Math.hypot(air.point.x - gesture.current.x, air.point.y - gesture.current.y) : Infinity)) return;
+    this.surface?.leave();
+    const ids = tap
+      ? [air?.id].filter(Boolean) as string[]
       : entityIdsInRect(
         this.entities,
         normalizeSelectionRect(gesture.start, gesture.current),

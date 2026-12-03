@@ -8,6 +8,7 @@ import {
   TORPEDO,
   shipSpeedMetersPerSecond,
 } from "../sim/config";
+import { SurfaceFormationNavigator } from "./surfaceFormation";
 import { AiTerrainManeuverGuard } from "./aiTerrainManeuverGuard";
 import type { AiManeuverScheduler } from "../sim/aiManeuverScheduler";
 import { objectiveIsUrgent } from "./fleetObjectiveCoordinator";
@@ -287,6 +288,7 @@ export class RuleBasedAi implements Controller {
   getManeuverTelemetry() { return this.terrainGuard.getTelemetry(); }
   private readonly navigationRecovery = new AiNavigationRecovery();
   private readonly supportNavigator = new ObjectiveSupportNavigator();
+  private readonly formationNavigator = new SurfaceFormationNavigator();
   private readonly captureNavigator = new ObjectiveCaptureNavigator();
   private firingStation?: { targetId: string; heading: number };
   private coverPlan?: FleetCoverPlan;
@@ -918,16 +920,23 @@ export class RuleBasedAi implements Controller {
     } else if (this.coverPlan) {
       desiredHeading = observation.self.heading;
     }
+    const formation = this.formationNavigator.command(observation);
+    const formationSteering = formation && !evadingTorpedo && !(damaged && target);
+    if (formationSteering) desiredHeading = formation.heading;
     if (observation.time >= this.nextTerrainPlanAt || this.plannedTerrainHeading === undefined) {
       this.plannedTerrainHeading = terrainSafeHeading(
         observation.mapId,
         observation.self.position,
         desiredHeading,
         observation.self.shipClassId,
+        // An intermediate waypoint is a corner, not an order to keep sailing straight beyond it.
+        formationSteering && formation.waypointDistance !== undefined
+          ? Math.max(formation.waypointDistance, forwardStoppingDistance(observation.self)) + getShipClass(observation.self.shipClassId).length * .6
+          : undefined,
       );
       this.nextTerrainPlanAt = observation.time + 0.4;
     }
-    desiredHeading = this.plannedTerrainHeading;
+    desiredHeading = formationSteering && formation.bufferExit ? formation.heading : this.plannedTerrainHeading;
     const collisionRisk = friendlyCollisionRisk(observation.self, friendlies);
     if (collisionRisk) desiredHeading = collisionRisk.avoidanceHeading;
     // Persistent damage is a withdrawal state, not a new emergency every frame.
@@ -943,7 +952,7 @@ export class RuleBasedAi implements Controller {
     const headingError = wrapAngle(desiredHeading - observation.self.heading);
     // Slow battleships need sustained helm until a blocked arc actually opens;
     // proportional fine alignment alone decays before the useful firing angle.
-    const stationTurn = firingStationManeuver && !evadingTorpedo && !closeQuartersRetreat
+    const stationTurn = !formationSteering && firingStationManeuver && !evadingTorpedo && !closeQuartersRetreat
       && !collisionRisk && !navigation.recovering && Math.abs(headingError) > .05;
     const rudder = stationTurn ? Math.sign(headingError) * .82 : clamp(headingError * 1.25, -.82, .82);
     const stoppingDistance = forwardStoppingDistance(observation.self);
@@ -980,11 +989,12 @@ export class RuleBasedAi implements Controller {
         holdingCover ? 0
           : coverDistance < this.coverPlan.arrivalRadiusMeters * 2 ? 0.2 : 0.52);
     }
+    if (formationSteering) tacticalThrottle = formation.throttle;
     if (collisionRisk) {
       // A stopped station-holder must be able to separate from a stationary
       // overlap. Keep braking for predicted incoming crossings; terrain recovery
       // still applies its final throttle limit (including astern) below.
-      const separationThrottle = objectiveNavigating
+      const separationThrottle = (objectiveNavigating || Boolean(formationSteering))
         && Math.abs(observation.self.speedKnots) < 1
         && collisionRisk.timeToClosestApproach === 0 ? 0.25 : 0;
       tacticalThrottle = Math.min(Math.max(tacticalThrottle, separationThrottle), 0.35);
@@ -1059,6 +1069,12 @@ export class RuleBasedAi implements Controller {
     const movement = planning ? this.terrainGuard.command(observation, originalMovement,
       planning, Boolean(collisionRisk || evadingTorpedo || navigation.recovering), desiredHeading) : originalMovement;
 
+    if (formation) {
+      const guardPhase = planning ? this.terrainGuard.getTelemetry().phase : undefined;
+      const guarding = guardPhase && ["braking", "holding", "recovery-planning", "retreating", "turning", "settling", "unverified"].includes(guardPhase);
+      if (!formationSteering || collisionRisk || navigation.recovering || guarding
+        || Math.abs(wrapAngle(this.plannedTerrainHeading - formation.heading)) > .35) formation.telemetry.phase = "avoiding";
+    }
     return {
       throttle: movement.throttle,
       rudder: movement.rudder,
@@ -1077,6 +1093,7 @@ export class RuleBasedAi implements Controller {
       activateHydro,
       fire: fireIntent,
       aiDecision: {
+        ...(formation ? { surfaceOrder: formation.telemetry } : {}),
         role,
         phase,
         targetId: target?.id,

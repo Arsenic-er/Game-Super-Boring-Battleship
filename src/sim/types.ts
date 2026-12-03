@@ -192,6 +192,15 @@ export interface FleetContactReport extends SensorContact {
   receivedAt: number;
 }
 
+export type SurfaceOrderKind = "follow" | "cover";
+/** Player intent survives temporary local avoidance. It is not a steering command. */
+export interface SurfaceOrder { kind: SurfaceOrderKind; targetId: string; issuedAt: number; slot: number }
+export interface SurfaceOrderTelemetry {
+  phase: "on-station" | "rejoining" | "avoiding";
+  station: Vec3;
+  distanceMeters: number;
+}
+
 /** Exact friendly navigation data; enemy data must still come from SensorContact. */
 export interface FriendlyShipObservation {
   id: string;
@@ -248,6 +257,7 @@ export interface AiGunneryTelemetry {
 /** Compact, display-only explanation of the last fleet AI decision. */
 export interface AiDecisionTelemetry {
   role: FleetAiRole;
+  surfaceOrder?: SurfaceOrderTelemetry;
   phase: FleetAiPhase;
   targetId?: string;
   desiredHeading: number;
@@ -431,6 +441,7 @@ export interface ShipState {
   developer?: DeveloperShipOverrides;
   developerSpawned?: boolean;
   aiControlled?: boolean;
+  surfaceOrder?: SurfaceOrder;
   countsForVictory?: boolean;
 }
 

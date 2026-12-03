@@ -482,17 +482,19 @@ function headingRisk(
   heading: number,
   draftMeters: number,
   paddingMeters: number,
+  horizon: number,
 ): number {
   const distances = [25, 65, 120, 220, 430, 700, 1_000];
   let risk = 0;
   for (const distance of distances) {
+    if (distance > horizon) break;
     const x = position.x + Math.sin(heading) * distance;
     const z = position.z + Math.cos(heading) * distance;
     const navigation = terrainNavigationAt(mapId, x, z, draftMeters);
     if (navigation.kind === "grounded") risk += 100 + (1_100 - distance) * 0.1;
     else if (navigation.kind === "shallow") risk += (1 - navigation.speedMultiplier) * 8;
   }
-  const end = { x: position.x + Math.sin(heading) * 1_000, y: 0, z: position.z + Math.cos(heading) * 1_000 };
+  const end = { x: position.x + Math.sin(heading) * horizon, y: 0, z: position.z + Math.cos(heading) * horizon };
   const hazard = firstNavigationHazard(mapId, position, end, draftMeters, paddingMeters);
   if (hazard && hazard.distanceFraction > 0) risk += 800 * (1 - hazard.distanceFraction);
   return risk;
@@ -503,15 +505,17 @@ export function terrainSafeHeading(
   position: Readonly<Vec3>,
   desiredHeading: number,
   shipClassId: ShipClassId,
+  horizonMeters = 1_000,
 ): number {
   if (mapId === "open-sea-range") return desiredHeading;
   const draft = shipDraftMeters(shipClassId);
+  const horizon = Number.isFinite(horizonMeters) ? Math.max(120, Math.min(1_000, horizonMeters)) : 1_000;
   const offsets = [0, 22.5, -22.5, 45, -45, 67.5, -67.5, 90, -90, 112.5, -112.5, 135, -135, 157.5, -157.5, 180].map(degrees);
   let bestHeading = desiredHeading;
   let bestRisk = Number.POSITIVE_INFINITY;
   for (const offset of offsets) {
     const candidate = desiredHeading + offset;
-    const risk = headingRisk(mapId, position, candidate, draft, getShipClass(shipClassId).beam * .6 + 12) + Math.abs(offset) * 4;
+    const risk = headingRisk(mapId, position, candidate, draft, getShipClass(shipClassId).beam * .6 + 12, horizon) + Math.abs(offset) * 4;
     if (risk < bestRisk) {
       bestRisk = risk;
       bestHeading = candidate;

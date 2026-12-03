@@ -40,6 +40,8 @@ Das Spiel ist noch ein Prototyp in Entwicklung. Grafik, Balance, Schiffsmodelle 
 | `H` | Halten, um den Rumpf zu reparieren |
 | `M` / `F3` / `Esc` | Taktische Karte / Debug / verlassen oder pausieren |
 
+Flottenbefehle im Einzelspieler: Mit `M` die Karte öffnen, ein verbündetes KI-Schiff wählen, auf „Folgen“ oder „Deckung geben“ klicken und das Führungsschiff wählen. Das eigene Schiff ist ebenfalls wählbar. Der Befehl bleibt beim Schließen der Karte bestehen. „Befehl aufheben“ beendet ihn.
+
 ## Windows-Schnellstart
 
 Lade das neueste Windows-x64-ZIP unter [Releases](https://github.com/Arsenic-er/Game-Super-Boring-Battleship/releases/latest) herunter, entpacke es vollständig in einen Ordner und starte `Super Boring Battleship Game.exe`. Verschiebe die EXE nicht aus dem Ordner mit `resources` und den DLL-Dateien. Keine Installation ist nötig. SmartScreen kann vor dem unsignierten Indie-Testbuild warnen.

@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   LARGE_MAP_MAX_HALF_EXTENT,
   LARGE_MAP_MIN_HALF_EXTENT,
+  TacticalMap,
   clampLargeMapView,
   friendlyMapShips,
   largeMapScale,
   worldToHeadingUpMap,
   zoomLargeMapView,
 } from "../src/ui/tacticalMap";
-import type { ShipState, Team } from "../src/sim/types";
+import type { BattleState, ShipState, Team } from "../src/sim/types";
 
 const mapShip = (id: string, team: Team, hull = 100): ShipState =>
   ({ id, team, hull } as ShipState);
@@ -80,5 +81,23 @@ describe("large tactical map zoom", () => {
     expect(after.x).toBeCloseTo(before.x, 8);
     expect(after.z).toBeCloseTo(before.z, 8);
     expect(zoomed.halfExtent).toBe(4_800);
+  });
+});
+
+describe("tactical map battle lifecycle", () => {
+  it("restarts rendering at time zero after a previous 20-minute match", () => {
+    const rendered: number[] = [], large: number[] = [];
+    const map = Object.assign(Object.create(TacticalMap.prototype), {
+      lastDrawTime: 1199, lastLargeMapDrawTime: 1199, expanded: true,
+      lastContacts: [{ id: "last-enemy" }], lastState: {},
+      airCommands: { resetForBattle() {} }, surface: { clear() {} }, updateZoomLabel() {},
+      compassNeedle: { style: {} },
+      drawMinimap: (s: BattleState) => { rendered.push(s.time); },
+      drawLargeMap: (s: BattleState) => { large.push(s.time); },
+    }) as TacticalMap;
+    map.resetForBattle();
+    const state = { ships: [mapShip("player", "player")], time: 0 } as BattleState;
+    map.update(state);
+    expect(rendered).toEqual([0]); expect(large).toEqual([0]);
   });
 });

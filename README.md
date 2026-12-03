@@ -74,6 +74,8 @@ This is an early prototype rather than a finished commercial game. Visuals, bala
 | `F3` | Developer diagnostics |
 | `Esc` | Exit scope/map or pause |
 
+Single-player fleet orders: press `M`, select an allied AI ship, choose **Follow** or **Cover**, then select its leader (your ship is eligible). Closing the map keeps the order. Use **Clear order** to end it.
+
 ## Windows quick start
 
 1. Open the repository's **Releases** page.

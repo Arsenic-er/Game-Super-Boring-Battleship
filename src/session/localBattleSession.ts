@@ -5,7 +5,7 @@ import { FleetTargetCoordinator } from "../controllers/fleetTargetCoordinator";
 import { FleetRadioNetwork } from "../sim/fleetRadio";
 import { FIXED_STEP } from "../sim/config";
 import { observe, stepSimulation, takeLocalShipDestroyedEvents, takeLocalHullDamageEvents } from "../sim/simulation";
-import type { BattleState, ControlCommand, ShipState } from "../sim/types";
+import type { BattleState, ControlCommand, ShipState, SurfaceOrderKind } from "../sim/types";
 import type {
   AuthoritativeBattleSession,
   BattleStepOptions,
@@ -44,6 +44,32 @@ export class LocalBattleSession implements AuthoritativeBattleSession {
     return this.currentState;
   }
 
+  /** Local player's tactical-map authority. No network command or client-supplied team. */
+  setSurfaceOrder(shipId: string, kind: SurfaceOrderKind | "cancel", targetId?: string): boolean {
+    const state = this.currentState;
+    if (state.status !== "running" || !["follow", "cover", "cancel"].includes(kind)) return false;
+    const ship = state.ships.find(s => s.id === shipId);
+    if (!ship || ship.id === "player" || ship.team !== "player" || !ship.aiControlled || ship.isTestTarget || !(ship.hull > 0)) return false;
+    if (kind === "cancel") { delete ship.surfaceOrder; if (ship.aiDecision) delete ship.aiDecision.surfaceOrder; return true; }
+    const target = state.ships.find(s => s.id === targetId);
+    if (!target || target === ship || target.team !== ship.team || target.isTestTarget || !(target.hull > 0)) return false;
+    if (ship.surfaceOrder?.kind === kind && ship.surfaceOrder.targetId === target.id) return true;
+    const seen = new Set([ship.id]);
+    let link: ShipState | undefined = target;
+    while (link) {
+      if (seen.has(link.id)) return false;
+      seen.add(link.id);
+      const nextId: string | undefined = link.surfaceOrder?.targetId;
+      link = nextId === undefined ? undefined : state.ships.find(s => s.id === nextId);
+    }
+    const occupied = new Set(state.ships.filter(s => s !== ship && s.hull > 0
+      && s.surfaceOrder?.kind === kind && s.surfaceOrder.targetId === target.id).map(s => s.surfaceOrder!.slot));
+    let slot = 0; while (occupied.has(slot)) slot++;
+    ship.surfaceOrder = { kind, targetId: target.id, issuedAt: state.time, slot };
+    if (ship.aiDecision) delete ship.aiDecision.surfaceOrder;
+    return true;
+  }
+
   step(
     humanCommands: ReadonlyMap<string, ControlCommand>,
     dt = FIXED_STEP,
@@ -56,6 +82,16 @@ export class LocalBattleSession implements AuthoritativeBattleSession {
         destroyedShips: [], hullDamage: [] };
     }
     const commands = new Map(humanCommands);
+    for (const ship of this.currentState.ships) {
+      const order = ship.surfaceOrder;
+      if (!order) continue;
+      const target = this.currentState.ships.find(s => s.id === order.targetId);
+      if (!target || target.hull <= 0 || target.isTestTarget || target.team !== ship.team
+        || ship.hull <= 0 || !ship.aiControlled || ship.isTestTarget || commands.has(ship.id)) {
+        delete ship.surfaceOrder;
+        if (ship.aiDecision) delete ship.aiDecision.surfaceOrder;
+      }
+    }
     const includeDeveloperAi = options?.includeDeveloperAi ?? this.defaultIncludeDeveloperAi;
     const aiShips = this.currentState.ships.filter((ship) =>
       ship.hull > 0

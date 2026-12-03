@@ -75,6 +75,23 @@ export class ObjectiveCaptureNavigator {
   private cached?: RouteCache;
   reset(): void { this.cached = undefined; }
 
+  /** Optional steering lookahead for a formation's moving destination. Do not
+   * chase a grid corner behind the bow when a later point of this same route
+   * is already reachable with the graph's ship and corridor clearance. */
+  visibleContinuation(mapId: BattleMapId, ship: CaptureNavigationShip): ObjectiveCapturePlan | undefined {
+    const r = this.cached;
+    if (!r || r.index >= r.points.length - 1) return;
+    const hull = getShipClass(ship.shipClassId);
+    const padding = Math.max(hull.beam * .6 + 12, hull.length * .18) + CAPTURE_NAVIGATION.cachedCorridorMeters;
+    const draft = shipDraftMeters(ship.shipClassId) + CAPTURE_NAVIGATION.underKeelReserveMeters;
+    for (let i = r.points.length - 1; i > r.index; i--) {
+      const p = r.points[i]!;
+      if (!firstNavigationHazard(mapId, ship.position, p, draft, padding)) {
+        return { mode: i === r.points.length - 1 ? "direct" : "waypoint", point: copy(p), arrivalRadiusMeters: 95 };
+      }
+    }
+  }
+
   /** No own pose, elapsed time or mutable waypoint cursor participates. */
   progressRouteIdentity(): string | undefined { return this.cached?.identity; }
 
