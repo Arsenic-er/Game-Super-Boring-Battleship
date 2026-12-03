@@ -1,3 +1,21 @@
+## 2026-12-03 — Agano regains Richelieu's original cover station without a repeat order
+
+The escort treated water past a moving station as part of its current steering leg. In a reproducible coastal approach, a reachable slot 180 m ahead produced an unnecessary 45° diversion. The formation pilot now ends that lookahead at the station while preserving stopping distance, hull clearance and the separate bow check. If the preferred slot needs a detour it first tries directly reachable positions on the leader’s side of the obstacle; the order itself is not replaced. During a verified near-stationary coastal turn, the ship uses its normal full rudder until it can get under way. Ship stats, collision geometry, seed, spawn, timing and station radius are unchanged.
+
+Ordinary opening, clear atoll, 7v7, seed 464852, one Agano cover order at time zero, 72,000 physics frames in 20 minutes. Comparison against commit 47de377:
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Return to original slot after mountain-se blocked the direct path | none | 905.950 s; held for five seconds by 910.950 s |
+| End-of-match slot error (radius 147.985 m) | 3,520.024 m | 74.797 m |
+| Unbroken time in the original slot at the end | 0 s | 294.050 s |
+| Longest near-standstill (actual speed ≤0.05 m/s) | 211.717 s | 106.133 s |
+| Distance traveled in the previous failure window, 600–820 s | 4.603 m | 1,596.676 m |
+
+Agano had formed up before terrain blocked its direct path at 259.583 s. It moved 264.395 m sideways while the same hazard was still in the way. Both ships survived. Agano had zero hull-to-terrain contacts across the 72,000 frames. Richelieu still overlapped draft-restricted shallows on 4,393 frames, versus 8,995 before. This is not a claim of collision-free fleet navigation, and turning stops were shortened, not eliminated.
+
+Reproduce with `node scripts/qa/agano-rejoin.mjs --ref=47de377` (fails) and `node scripts/qa/agano-rejoin.mjs --working` (current). The separate two-ship moving-leader fixture, `node scripts/qa/surface-order-moving-leader.mjs`, also passes, with both hulls clear and Edinburgh confirmed back in its original station at 547.75 s.
+
 ## 2026-12-03 — Persistent friendly ship orders on the tactical map
 
 The single-player big map can assign or revoke Follow and Cover without pausing the simulation. A ship retains both its leader and its numbered station while enemy threats, traffic and coastlines temporarily change its steering. Added translated controls in the seven supported languages and desktop / touch browser coverage; the LAN protocol is unchanged.

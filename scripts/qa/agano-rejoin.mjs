@@ -55,6 +55,8 @@ const foot=s=>shipTerrainFootprintContact(state.mapId,s.shipClassId,s);
 const rawFn=SurfaceFormationNavigator.prototype.command;
 let raw,frame=0,orderLost=0,holdStart=null,firstHold=null,lastHold=null,tailHold=null,final=null;
 const trace=[],names=['direct','ahead'],events=[],active={},witnesses=[],stats={},contact={},blocked={direct:0,ahead:0};
+// Count off-station stops separately: a stationary leader may legitimately hold position.
+const maxOffStationStopSeconds=120; let stopAwayFrames=0, longestStopAwayFrames=0;
 const observed=[a,leader];
 const watchWindow={from:600,to:820,aganoMeters:0,stoppedFrames:0,peakMps:0};
 for(const s of observed){
@@ -91,6 +93,8 @@ try{
     if(a.hull<=0||leader.hull<=0){tailHold=null;continue;}
     const station=nominal(),gap=dist(a.position,station),direct=terrain(a.position,station);
     const near=gap<=radius&&!direct, phase=a.aiDecision?.surfaceOrder?.phase,heading=a.aiDecision?.desiredHeading;
+    stopAwayFrames=!near && speed<=.05 ? stopAwayFrames+1 : 0;
+    longestStopAwayFrames=Math.max(longestStopAwayFrames,stopAwayFrames);
     let ahead=null;
     if(raw&&Math.abs((frame-1)*dt-raw.at)<.00001&&phase==='avoiding'&&a.aiDecision.phase!=='evading'&&a.aiDecision.phase!=='withdrawing'
       &&Number.isFinite(heading)&&Math.abs(Math.atan2(Math.sin(raw.heading-heading),Math.cos(raw.heading-heading)))>.35){
@@ -139,13 +143,13 @@ try{
 for(const s of observed){const st=stats[s.id];st.hull=r(s.hull);st.finalKnots=r(s.speedKnots);st.meanMps=r(st.travel/(st.aliveFrames*dt));st.longestStopSeconds=r(st.longestStop/60);st.stopSeconds=r(st.stoppedFrames/60);
   for(const key of ['travel','last300','last60','peak'])st[key]=r(st[key]);delete st.run;delete st.runStart;}
 const validEnd=frame===72000&&state.endReason==='time', finalInSlot=validEnd&&a.hull>0&&leader.hull>0&&tailHold!=null;
-const gates={completed:validEnd,unchangedOrder:calls.length===2&&orderLost===0,bothSurvived:observed.every(s=>s.hull>0),
+const gates={completed:validEnd,noExtendedOffStationStop:longestStopAwayFrames<=maxOffStationStopSeconds/dt,unchangedOrder:calls.length===2&&orderLost===0,bothSurvived:observed.every(s=>s.hull>0),
   aganoHullClearEveryTick:contact[a.id].blocked===0&&contact[a.id].checked===72000,
   firstHold:!!firstHold,aganoRejoin:witnesses.some(w=>w.qualifies),endInOriginalSlotForFiveSeconds:finalInSlot && frame-tailHold>=300};
 const failed=Object.keys(gates).filter(k=>!gates[k]);
 const hullDiagnostics={aganoClear:gates.aganoHullClearEveryTick,flagshipClear:contact[leader.id].blocked===0&&contact[leader.id].checked===72000,allWatchedClear:observed.every(s=>contact[s.id].blocked===0&&contact[s.id].checked===72000)};
 watchWindow.aganoMeters=r(watchWindow.aganoMeters);watchWindow.peakMps=r(watchWindow.peakMps);watchWindow.stoppedSeconds=r(watchWindow.stoppedFrames/60);
-const report={format:1,missionVerdict:failed.length?'fail':'pass',hullDiagnostics,watchWindow,label,revision,srcSha256,harnessSha256,fromGit,overlay,spec,startHash,finalHash:fleetCalibrationStateHash(state),
+const report={format:1,maxOffStationStopSeconds,longestOffStationStopSeconds:r(longestStopAwayFrames*dt),missionVerdict:failed.length?'fail':'pass',hullDiagnostics,watchWindow,label,revision,srcSha256,harnessSha256,fromGit,overlay,spec,startHash,finalHash:fleetCalibrationStateHash(state),
   frames:frame,end:state.endReason,orders:calls,original:order,orderLost,radius:r(radius),
   definitions:{hold:'Unmodified nominal slot geometry, zero-margin draft-clear center segment, >=5 consecutive seconds at 60 Hz. No alternate or telemetry slot.',
     ahead:'Immediate pre-step live formation request hits terrain; geometrically clear final course differs by >0.35 rad inside the same actual limited horizon; excludes evading/withdrawal.',
